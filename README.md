@@ -1,5 +1,7 @@
 # Yandex MCP
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-stufently-yandex-mcp-f257b713/badge.svg)](https://www.tensorblock.co/mcp/servers/github-stufently-yandex-mcp-f257b713)
+
 > **Unofficial project, not affiliated with or endorsed by Yandex.** "Yandex" and the names of
 > its services are trademarks of their owner and are used here only to describe which APIs the
 > servers talk to.
