@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25 — @hono/node-server 2.1.6, hono 4.13.26
+
+### Security
+- Транзитивные зависимости `@modelcontextprotocol/sdk` в `bun.lock`: `@hono/node-server` 2.1.5 → 2.1.6 (CVE-2026-126210, CVE-2026-126343) и `hono` 4.13.16 → 4.13.26 (CVE-2026-154431). Версии пакетов не менялись.
+
 ## 2026-12-25 — cross-spawn 7.1.1
 
 ### Security
