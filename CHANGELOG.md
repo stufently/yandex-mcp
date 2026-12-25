@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-25 — cross-spawn 7.1.1
+
+### Security
+- Транзитивная зависимость `cross-spawn` в `bun.lock` обновлена с 7.1.0 до 7.1.1 (CVE-2026-137197, GHSA-w3gc-668g-rf8f: инъекция команд на Windows). Её тянет `@modelcontextprotocol/sdk`; версии пакетов не менялись.
+
 ## 2026-11-22 — ожидание версии на npm перед публикацией в MCP Registry
 
 ### Fixed
