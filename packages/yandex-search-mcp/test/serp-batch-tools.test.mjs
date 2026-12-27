@@ -20,7 +20,7 @@ const env = {
   YANDEX_SEARCH_STATE_DIR: dir,
 };
 const xml =
-  '<r><results><grouping><group><doc><url>https://a.ru/</url><title>A</title></doc></group></grouping></results></r>';
+  '<yandexsearch><results><grouping><group><doc><url>https://a.ru/</url><title>A</title></doc></group></grouping></results></yandexsearch>';
 const fixtures = [
   { match: '/v2/web/searchAsync', method: 'POST', body: { id: 'op1', done: false } },
   { match: '/operations/op1', body: { done: true, response: { rawData: Buffer.from(xml).toString('base64') } } },

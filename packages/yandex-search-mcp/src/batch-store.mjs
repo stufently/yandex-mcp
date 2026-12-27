@@ -34,7 +34,8 @@ export function createBatch(dir, header, now) {
 }
 
 export function appendEvent(dir, id, event) {
-  appendFileSync(fileOf(dir, id), `${JSON.stringify(event)}\n`);
+  // The leading newline keeps a line cut short by a crash from swallowing this one.
+  appendFileSync(fileOf(dir, id), `\n${JSON.stringify(event)}\n`);
 }
 
 /**

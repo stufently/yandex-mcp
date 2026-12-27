@@ -7,7 +7,7 @@ import { appendFileSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
-import { readBatch, resolveStateDir } from '../src/batch-store.mjs';
+import { appendEvent, readBatch, resolveStateDir } from '../src/batch-store.mjs';
 import {
   createPacer,
   getBatch,
@@ -233,10 +233,17 @@ test('calls made at the same time share one quota', async () => {
   await submit(deps);
   assert.deepEqual(calls.sleeps, [1100, 1100, 1100]);
 
+  // The first timer fires 250 ms late: the next call still keeps its distance.
   const waits = [];
-  const pace = createPacer(100, { clock: () => 0, sleep: async (ms) => waits.push(ms) });
-  await Promise.all([pace(), pace(), pace()]);
-  assert.deepEqual(waits, [100, 200]);
+  let time = 0;
+  const sleep = async (ms) => {
+    time += ms + (waits.length === 0 ? 250 : 0);
+    waits.push(ms);
+  };
+  const pace = createPacer(100, { clock: () => time, sleep });
+  await Promise.all([1, 2, 3].map(() => pace()));
+  assert.deepEqual(waits, [100, 100]);
+  assert.equal(time, 450);
 });
 
 test('an unreadable address is not proof that the site is absent', () => {
@@ -295,11 +302,17 @@ test('an unreadable result is an error, never an empty page', async () => {
     { done: true, response: { rawData: b64('<yandexsearch><response></response></yandexsearch>') } },
     { done: true, error: { code: 13, message: 'internal' } },
     { done: false, error: { code: 1, message: 'cancelled' } },
+    {
+      done: true,
+      response: {
+        rawData: b64(Buffer.from(page('https://x.ru/', 'https://my.ru/'), 'base64').toString().slice(0, -90)),
+      },
+    },
   ];
   const { deps } = fakes({ onCollect: (id) => json(bad[Number(id.slice(2)) - 1]) });
-  const { batch_id } = await submit(deps, { queries: ['1', '2', '3', '4', '5'], confirmPaidRequests: 5 });
+  const { batch_id } = await submit(deps, { queries: ['1', '2', '3', '4', '5', '6'], confirmPaidRequests: 6 });
   const result = await collect(deps, batch_id, { site: 'my.ru' });
-  assert.deepEqual(result.counts, { error: 5 });
+  assert.deepEqual(result.counts, { error: 6 });
   assert.ok(result.rows.every((row) => row.site.status === 'error'));
   assert.deepEqual(
     result.rows.map(({ error }) => [error.code, error.message]),
@@ -309,6 +322,7 @@ test('an unreadable result is an error, never an empty page', async () => {
       [null, 'The response has neither results nor an error code'],
       [13, 'internal'],
       [1, 'cancelled'],
+      [null, 'The result page is incomplete'],
     ],
   );
 });
@@ -347,13 +361,15 @@ test('a failed check leaves the row pending; 404 becomes final only after 12 hou
   assert.match(late.rows[0].error.message, /12 hours/);
 });
 
-test('collecting stops at once on a refused key and after three failures', async () => {
+test('collecting stops on a refused key or a dead connection, not on rows Yandex cannot answer', async () => {
   const five = { queries: ['1', '2', '3', '4', '5'], confirmPaidRequests: 5 };
-  for (const [status, asked] of [
-    [401, 1],
-    [500, 3],
+  for (const [answer, asked] of [
+    [() => json({}, 401), 1],
+    [() => json({}, 500), 5],
+    [() => Promise.reject(new Error('offline')), 3],
+    [(id) => (id === 'op3' ? json({ done: false }) : Promise.reject(new Error('flaky'))), 5],
   ]) {
-    const { deps, calls } = fakes({ onCollect: () => json({}, status) });
+    const { deps, calls } = fakes({ onCollect: answer });
     const { batch_id } = await submit(deps, five);
     assert.deepEqual((await collect(deps, batch_id)).counts, { pending: 5 });
     assert.equal(calls.collect.length, asked);
@@ -391,6 +407,11 @@ test('rows are paged and batches are listed newest first', async () => {
     [second.batch_id, first.batch_id],
   );
   assert.deepEqual(await getBatch({}, { ...deps, dir: join(dir, 'missing') }), { batches: [] });
+
+  writeFileSync(join(dir, `${second.batch_id}.jsonl`), '{"t":"bat');
+  const damaged = (await getBatch({}, deps)).batches;
+  assert.match(damaged[0].error, /no readable header/);
+  assert.equal(damaged[1].total_rows, 2);
 });
 
 test('a crash between sending and recording shows as unconfirmed', async () => {
@@ -402,6 +423,9 @@ test('a crash between sending and recording shows as unconfirmed', async () => {
   const result = await collect(deps, batch_id, { site: 'my.ru' });
   assert.deepEqual(result.rows[0].site, { status: 'unconfirmed', position: null });
   assert.equal(statSync(file).mode & 0o777, 0o600);
+
+  appendEvent(dir, batch_id, { t: 'op', i: 0, id: 'kept' });
+  assert.equal(readBatch(dir, batch_id).rows[0].operation_id, 'kept');
 });
 
 test('batch ids cannot leave the state directory; sites are normalized', async () => {

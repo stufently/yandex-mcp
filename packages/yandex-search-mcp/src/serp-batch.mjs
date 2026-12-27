@@ -41,12 +41,16 @@ export function paidRequestLimit(env = process.env) {
 
 /** Spaces calls out. One pacer serves the whole process, so concurrent tool calls share the quota. */
 export function createPacer(intervalMs, { sleep, clock = () => performance.now() }) {
-  let next = 0;
-  return async () => {
-    const now = clock();
-    const at = Math.max(now, next);
-    next = at + intervalMs;
-    if (at > now) await sleep(at - now);
+  let last = Number.NEGATIVE_INFINITY;
+  let queue = Promise.resolve();
+  return () => {
+    // The wait is computed when a call's turn comes, so a late timer cannot release several at once.
+    queue = queue.then(async () => {
+      const wait = last + intervalMs - clock();
+      if (wait > 0) await sleep(wait);
+      last = clock();
+    });
+    return queue;
   };
 }
 
@@ -204,6 +208,8 @@ function readOperation(operation) {
   const rawData = operation.response?.rawData;
   if (!rawData) return fail(null, 'The finished operation has no rawData');
   const xml = Buffer.from(rawData, 'base64').toString('utf8');
+  // The parser reads complete groups only, so a cut page would look like a shorter one.
+  if (!xml.trimEnd().endsWith('</yandexsearch>')) return fail(null, 'The result page is incomplete');
   const apiError = parseError(xml);
   if (apiError && EMPTY_RESULT_ERROR_CODES.has(apiError.code)) return { results: [] };
   if (apiError) return fail(apiError.code, apiError.message);
@@ -215,10 +221,12 @@ function readOperation(operation) {
 /** Asks Yandex for every row that is still pending. Returns problems that leave a row pending. */
 async function collectPending(batch, { apiKey, dir, fetchImpl, paceCollect, now, signal }) {
   const problems = new Map();
-  let failures = 0;
+  // Only a dead connection stops the round: rows that Yandex answers with an
+  // error must not keep the ready ones behind them from being collected.
+  let unreachable = 0;
   for (const [i, row] of batch.rows.entries()) {
     if (row.status !== 'pending') continue;
-    if (signal?.aborted || failures >= MAX_CONSECUTIVE_FAILURES) break;
+    if (signal?.aborted || unreachable >= MAX_CONSECUTIVE_FAILURES) break;
     await paceCollect();
     let reply;
     try {
@@ -227,9 +235,10 @@ async function collectPending(batch, { apiKey, dir, fetchImpl, paceCollect, now,
       });
     } catch (err) {
       problems.set(i, err.message);
-      failures++;
+      unreachable++;
       continue;
     }
+    unreachable = 0;
     if (!reply.ok || !reply.body) {
       const expired = now().getTime() - Date.parse(row.submitted_at) > RESULT_TTL_MS;
       if (reply.status === 404 && expired) {
@@ -237,11 +246,10 @@ async function collectPending(batch, { apiKey, dir, fetchImpl, paceCollect, now,
         appendEvent(dir, batch.id, { t: 'fail', i, error: { stage: 'collect', code: 404, message } });
       } else {
         problems.set(i, `HTTP ${reply.status}: ${reply.body?.message ?? reply.text}`);
-        failures = isAuthError(reply.status) ? MAX_CONSECUTIVE_FAILURES : failures + 1;
+        if (isAuthError(reply.status)) break;
       }
       continue;
     }
-    failures = 0;
     if (!reply.body.done && !reply.body.error) continue;
     const { error, results } = readOperation(reply.body);
     const at = reply.body.modifiedAt ?? now().toISOString();
@@ -294,7 +302,13 @@ export async function getBatch({ batchId, site, offset, limit }, deps) {
   if (!batchId) {
     const batches = listBatchIds(dir)
       .slice(0, 20)
-      .map((id) => ({ batch_id: id, ...describeBatch(readBatch(dir, id)) }));
+      .map((id) => {
+        try {
+          return { batch_id: id, ...describeBatch(readBatch(dir, id)) };
+        } catch (err) {
+          return { batch_id: id, error: err.message };
+        }
+      });
     return { batches };
   }
   const host = site === undefined ? null : normalizeSite(site);
