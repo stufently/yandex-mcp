@@ -12,7 +12,7 @@ import {
 } from './confirm.mjs';
 import { formatDirectError, isRetryableDirectError, isRetrySafeMethod } from './errors.mjs';
 import { parseTsv } from './report.mjs';
-import { summarizeResults } from './results.mjs';
+import { BID_ID_FIELDS, summarizeResults } from './results.mjs';
 import { createToolRegistrar } from './tool-surface.mjs';
 
 await runServer();
@@ -714,7 +714,7 @@ async function runServer() {
         }
 
         const data = await apiRequest('keywordbids', 'set', { KeywordBids: bids });
-        const { ok, note, failure } = summarizeResults(data.result?.SetResults, ['KeywordId']);
+        const { ok, note, failure } = summarizeResults(data.result?.SetResults, BID_ID_FIELDS);
 
         return {
           content: [{ type: 'text', text: `set_keyword_bids: ${ok} bids set.${note}` }],
@@ -765,11 +765,7 @@ async function runServer() {
         }
 
         const data = await apiRequest('keywordbids', 'setAuto', { KeywordBids: bids });
-        const { ok, note, failure } = summarizeResults(data.result?.SetAutoResults, [
-          'KeywordId',
-          'AdGroupId',
-          'CampaignId',
-        ]);
+        const { ok, note, failure } = summarizeResults(data.result?.SetAutoResults, BID_ID_FIELDS);
 
         return {
           content: [{ type: 'text', text: `set_auto_keyword_bids: ${ok} auto bids set.${note}` }],

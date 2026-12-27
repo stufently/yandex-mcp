@@ -21,6 +21,14 @@ test('a fully refused batch reaches the client as an error, a partly refused one
   for (const [name, args, key, results, isError, text] of [
     ['suspend_campaigns', { ids: [1, 2] }, 'SuspendResults', [{ Id: 1 }, refused], undefined, /applied to 1 of 2/],
     ['suspend_campaigns', { ids: [1] }, 'SuspendResults', [refused], true, /applied to 0 of 1.*Error 8800/],
+    [
+      'set_keyword_bids',
+      { bids_json: '[{},{}]', confirm: true },
+      'SetResults',
+      [{ CampaignId: 5 }, refused],
+      undefined,
+      /1 bids set.*8800/,
+    ],
     ['add_ads', { items_json: '[{}]' }, 'AddResults', [refused], true, /0 items added.*Error 8800/],
     ['set_keyword_bids', { bids_json: '[{}]', confirm: true }, 'SetResults', [refused], true, /0 bids set.*8800/],
   ]) {

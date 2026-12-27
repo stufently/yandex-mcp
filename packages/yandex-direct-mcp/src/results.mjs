@@ -1,3 +1,6 @@
+/** A bid is set on a keyword, an ad group or a campaign, and the answer names whichever it was. */
+export const BID_ID_FIELDS = ['KeywordId', 'AdGroupId', 'CampaignId'];
+
 /**
  * Direct answers a batch write with HTTP 200 and one entry per item, and an item
  * that was refused carries `Errors` instead of an id. Counting entries would
