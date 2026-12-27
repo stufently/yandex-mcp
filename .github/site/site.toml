@@ -2,7 +2,7 @@
 name = "Yandex MCP"
 title = "Yandex MCP — MCP servers for Yandex Wordstat, Webmaster, Metrika"
 headline = "MCP servers for Yandex Search, Wordstat, Webmaster, Metrika and Direct"
-description = "Five MCP servers, 94 tools: give Claude, Cursor or Codex access to Yandex Search, Wordstat, Webmaster, Metrika and Direct. Run with npx, MIT."
+description = "Five MCP servers, 96 tools: give Claude, Cursor or Codex access to Yandex Search, Wordstat, Webmaster, Metrika and Direct. Run with npx, MIT."
 lang = "en"
 keywords = ["yandex mcp", "mcp server", "yandex wordstat", "yandex webmaster", "yandex metrika", "yandex direct", "claude code", "seo"]
 license = "MIT"
@@ -40,7 +40,7 @@ a = "No clone or build is needed. With Node.js 22 or newer, run a server with np
 
 [[faq]]
 q = "Which Yandex APIs are covered?"
-a = "Five servers: Yandex Search API v2, Wordstat (Cloud Search API v2), Webmaster API v4, Metrika API and Direct API v5 — 94 tools in total."
+a = "Five servers: Yandex Search API v2, Wordstat (Cloud Search API v2), Webmaster API v4, Metrika API and Direct API v5 — 96 tools in total."
 
 [[faq]]
 q = "Which AI clients does it work with?"

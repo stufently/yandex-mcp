@@ -3,7 +3,7 @@
   "name": "yandex-search-mcp",
   "display_name": "Yandex Search",
   "description": "Search the web with the Yandex Search API.",
-  "long_description": "Returns ranked Yandex web results with titles, snippets, and URLs. Read-only. To run it you need a Yandex Cloud API key and a folder id; without them the server starts, and the search call reports which one is missing.",
+  "long_description": "Returns ranked Yandex web results with titles, snippets, and URLs, and queues lists of queries in deferred mode to see which sites rank for them. Every search is billed by Yandex; a deferred batch is sent only after its number of paid requests is confirmed. To run it you need a Yandex Cloud API key and a folder id; without them the server starts, and the search call reports which one is missing.",
   "author": {
     "name": "stufently"
   },
@@ -53,6 +53,14 @@
     {
       "name": "search",
       "description": "Search the web using Yandex Search API. Returns ranked results with titles, snippets, and URLs. Use when the user wants web pages from Yandex for a query, with titles, snippets, URLs, a region, or a safe-search filter. Do not use it for how often people search a phrase; this server has no keyword-volume tool."
+    },
+    {
+      "name": "submit-serp-batch",
+      "description": "Queue a list of queries for Yandex.ru search results in deferred mode, one PAID request per query and region. The first call only counts the requests; it sends them when confirm_paid_requests repeats that number. Use when the user wants rankings or competitors for many queries and can wait: results take from five minutes to several hours, mostly 00:00-06:00 Moscow time, and must be collected with get-serp-batch within 12 hours. For one query right now call search instead."
+    },
+    {
+      "name": "get-serp-batch",
+      "description": "Collect a deferred batch: competitor URLs by position for every query and region, and optionally where your site stands. Free. Without batch_id it lists the 20 latest batches. Use when a batch was queued with submit-serp-batch. A row with status error, pending, unconfirmed or not_sent was not measured, so never report it as \"not in the top\"; only not_in_top means that."
     }
   ]
 }

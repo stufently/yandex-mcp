@@ -10,12 +10,12 @@ import { handshake } from '../../../scripts/lib/list-tools.mjs';
 
 const NO_CREDS = { PATH: process.env.PATH ?? '' };
 
-test('starts and lists its tool without YANDEX_SEARCH_API_KEY / YANDEX_FOLDER_ID', async () => {
+test('starts and lists its tools without YANDEX_SEARCH_API_KEY / YANDEX_FOLDER_ID', async () => {
   const { serverInfo, tools } = await handshake('yandex-search-mcp', { env: NO_CREDS });
   assert.equal(serverInfo?.name, 'yandex-search');
   assert.deepEqual(
     tools.map((t) => t.name),
-    ['search'],
+    ['search', 'submit-serp-batch', 'get-serp-batch'],
   );
 });
 

@@ -12,13 +12,13 @@ Built for Russian and CIS market analysis -- keyword research, search analytics,
 
 | Package | Description | Tools |
 |---------|-------------|-------|
-| [yandex-search-mcp](packages/yandex-search-mcp) | Yandex Search API v2 (Cloud) | 1 |
+| [yandex-search-mcp](packages/yandex-search-mcp) | Yandex Search API v2 (Cloud) | 3 |
 | [yandex-wordstat-mcp](packages/yandex-wordstat-mcp) | Yandex Wordstat (Cloud Search API v2) -- keyword research | 5 |
 | [yandex-webmaster-mcp](packages/yandex-webmaster-mcp) | Yandex Webmaster API v4 -- site analytics | 33 |
 | [yandex-metrika-mcp](packages/yandex-metrika-mcp) | Yandex Metrika API -- web analytics | 12 |
 | [yandex-direct-mcp](packages/yandex-direct-mcp) | Yandex Direct API v5 -- ad campaigns | 43 |
 
-**94 tools total** across all packages (counted by `node scripts/smoke-tools.mjs`).
+**96 tools total** across all packages (counted by `node scripts/smoke-tools.mjs`).
 
 > **Package names.** The packages go to npm under the **`@stufently/*` scope**
 > (`@stufently/yandex-webmaster-mcp` and so on), starting with v2.2.0. The *unscoped* names — `yandex-search-mcp`,
@@ -50,7 +50,7 @@ YANDEX_WEBMASTER_TOKEN=your-oauth-token npx -y @stufently/yandex-webmaster-mcp
 All five servers start without their variables and fail only on the first tool call, with an
 error that names the missing variable.
 
-Append a version (`@stufently/yandex-webmaster-mcp@2.3.0`) to pin it instead of taking the
+Append a version (`@stufently/yandex-webmaster-mcp@2.4.0`) to pin it instead of taking the
 latest release on every start. The OAuth helper runs the same way:
 `npx -y @stufently/yandex-webmaster-mcp auth` (and `@stufently/yandex-metrika-mcp auth`).
 
@@ -563,6 +563,8 @@ from `.env`, with paths relative to the repo root.
 |----------|-------------|-------------|
 | `YANDEX_SEARCH_API_KEY` | yandex-search-mcp | API key from [Yandex Cloud](https://console.yandex.cloud/) |
 | `YANDEX_FOLDER_ID` | yandex-search-mcp | Folder ID from Yandex Cloud |
+| `YANDEX_SEARCH_MAX_PAID_REQUESTS` | yandex-search-mcp (optional) | Most paid requests one `submit-serp-batch` call may send, 1–1000; default 100 |
+| `YANDEX_SEARCH_STATE_DIR` | yandex-search-mcp (optional) | Where deferred batches are recorded; default `~/.local/state/yandex-search-mcp` |
 | `WORDSTAT_API_KEY` | yandex-wordstat-mcp | Yandex Cloud API key (service account, role `search-api.webSearch.user`) |
 | `WORDSTAT_FOLDER_ID` | yandex-wordstat-mcp | Yandex Cloud folder ID for Search API v2 |
 | `YANDEX_WEBMASTER_TOKEN` | yandex-webmaster-mcp | OAuth token for Webmaster |
@@ -595,12 +597,14 @@ and ignores the rest.
 Once a server is connected, these are the kinds of requests it can answer. Each example maps
 onto real tools listed in the per-package READMEs.
 
-### yandex-search (1 tool)
+### yandex-search (3 tools)
 
 - "Search Yandex for «купить кондиционер» and show me the top 10 results with their domains."
 - "Who ranks on Yandex for «доставка пиццы» in region 2 (Saint Petersburg)? Give positions and titles."
 - "Search yandex.ru for «отзывы о клинике» with strict family mode and pull 20 results."
 - "Get page 2 of Yandex results for «ремонт ноутбуков Москва»."
+- "Queue the top 20 for these 40 queries in Moscow and Saint Petersburg, and tell me first how many paid requests that is."
+- "Collect yesterday's batch: where does example.com stand, and who is above it?"
 
 ### yandex-wordstat (5 tools)
 
@@ -696,7 +700,9 @@ docker build -t yandex-mcp:local . && node scripts/docker-smoke.mjs yandex-mcp:l
 
 ```
 packages/
-  yandex-search-mcp/       # 1 tool   - Yandex Search  (src/parse.mjs — XML parsing)
+  yandex-search-mcp/       # 3 tools  - Yandex Search  (src/parse.mjs — XML parsing;
+                           #                            src/serp-batch.mjs — deferred batches;
+                           #                            src/batch-store.mjs — their journal)
   yandex-wordstat-mcp/     # 5 tools  - Keyword research (src/dates.mjs — API window rules)
   yandex-webmaster-mcp/    # 33 tools - Site analytics  (SKILL.md — agent playbook;
                            #                            src/series.mjs — time series shapes;
