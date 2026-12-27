@@ -7,6 +7,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { alignDates, DAILY_MAX_AGE_DAYS } from './dates.mjs';
+import { createRateLimiter } from './rate-limit.mjs';
 import { createToolRegistrar } from './tool-surface.mjs';
 
 const command = process.argv[2];
@@ -63,6 +64,7 @@ async function runServer() {
   async function fetchWithRetry(url, options, maxRetries = 3) {
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       let response;
+      await acquireSlot();
       try {
         response = await fetch(url, options);
       } catch (err) {
@@ -119,28 +121,18 @@ async function runServer() {
 
   // --- Rate Limiter (10 req/sec sliding window) ---
 
-  const requestTimestamps = [];
-  const MAX_RPS = 10;
-
-  async function rateLimitedFetch(url, options) {
-    const now = Date.now();
-    while (requestTimestamps.length > 0 && requestTimestamps[0] < now - 1000) {
-      requestTimestamps.shift();
-    }
-    if (requestTimestamps.length >= MAX_RPS) {
-      const waitTime = requestTimestamps[0] + 1000 - now;
-      if (waitTime > 0) await new Promise((r) => setTimeout(r, waitTime));
-    }
-    requestTimestamps.push(Date.now());
-    return fetchWithRetry(url, options);
-  }
+  const acquireSlot = createRateLimiter({
+    limit: 10,
+    windowMs: 1000,
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  });
 
   // --- API Request ---
 
   async function apiRequest(endpoint, body = {}) {
     const { apiKey, folderId } = getCreds();
     const url = `${API_BASE}${endpoint}`;
-    const response = await rateLimitedFetch(url, {
+    const response = await fetchWithRetry(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json; charset=utf-8',

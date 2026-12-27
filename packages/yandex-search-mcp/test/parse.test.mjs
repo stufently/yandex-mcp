@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { EMPTY_RESULT_ERROR_CODES, parseError, parseFound, parseSearchResults } from '../src/parse.mjs';
+import { cleanHtml, EMPTY_RESULT_ERROR_CODES, parseError, parseFound, parseSearchResults } from '../src/parse.mjs';
 
 const XML = `<?xml version="1.0" encoding="utf-8"?>
 <yandexsearch version="1.0">
@@ -78,4 +78,8 @@ test('error без кода не роняет разбор', () => {
 
 test('чистая выдача не считается ошибкой', () => {
   assert.equal(parseError(XML), null);
+});
+
+test('угловые скобки в тексте не принимаются за разметку, сущности раскрываются один раз', () => {
+  assert.equal(cleanHtml('<hlword>vector</hlword>&lt;int&gt; &amp;lt;'), 'vector<int> &lt;');
 });

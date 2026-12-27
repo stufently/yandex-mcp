@@ -156,19 +156,11 @@ async function runServer() {
 
       const data = await safeJsonParse(response);
 
-      if (!data.rawData) {
-        return {
-          content: [{ type: 'text', text: `No results found for "${query}".` }],
-          structuredContent: { results: [], query, page, returnedResults: 0, totalResults: 0 },
-        };
-      }
-
-      let xml;
-      try {
-        xml = Buffer.from(data.rawData, 'base64').toString('utf-8');
-      } catch {
-        throw new Error('Failed to decode base64 rawData from Search API');
-      }
+      // "Nothing found" arrives as error code 15 inside a complete XML page, so a
+      // missing or cut page is a failure and must not look like an empty result.
+      if (!data.rawData) throw new Error('Search API answered without a result page (no rawData)');
+      const xml = Buffer.from(data.rawData, 'base64').toString('utf-8');
+      if (!xml.trimEnd().endsWith('</yandexsearch>')) throw new Error('Search API returned an incomplete result page');
 
       // Ошибка приезжает внутри XML с кодом 200 снаружи. Всё, кроме «ничего не нашлось»,
       // обязано всплыть наверх: иначе исчерпанная квота выглядит как пустая выдача.
@@ -181,7 +173,8 @@ async function runServer() {
       const results = parseSearchResults(xml);
 
       if (results.length === 0) {
-        const reason = apiError ? ` ${apiError.message}` : '';
+        if (!apiError) throw new Error('Search API returned a page with neither results nor an error code');
+        const reason = ` ${apiError.message}`;
         return {
           content: [{ type: 'text', text: `No results found for "${query}".${reason}` }],
           structuredContent: { results: [], query, page, returnedResults: 0, totalResults: total ?? 0 },

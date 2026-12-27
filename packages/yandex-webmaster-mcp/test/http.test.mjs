@@ -53,3 +53,17 @@ test('apiError по умолчанию даёт прежний текст и о�
   assert.equal(err.status, 404);
   assert.equal(err.body, undefined);
 });
+
+test('POST после 5xx или обрыва не повторяется: он мог уже примениться', async () => {
+  const calls = stubFetch(503, '{}');
+  assert.equal((await fetchWithRetry('https://api.test/x', { method: 'POST' })).status, 503);
+  assert.equal(calls.length, 1);
+
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts++;
+    throw new Error('socket hang up');
+  };
+  await assert.rejects(fetchWithRetry('https://api.test/x', { method: 'POST' }), /may have been applied/);
+  assert.equal(attempts, 1);
+});

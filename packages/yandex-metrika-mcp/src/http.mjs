@@ -8,6 +8,14 @@ export function isRetryableStatus(status) {
   return status === 420 || status === 429 || status >= 500;
 }
 
+/**
+ * A POST that broke off or got a 5xx may already have been applied: replaying
+ * create-counter would leave a second counter. 420/429 are plain refusals.
+ */
+function isReplayable(options, status) {
+  return options?.method !== 'POST' || status === 420 || status === 429;
+}
+
 export function createSemaphore(max) {
   let active = 0;
   const waiting = [];
@@ -67,11 +75,14 @@ export function createFetchWithRetry({ fetchImpl, sleep, semaphore, reportWindow
         });
       } catch (err) {
         if (err instanceof ReportQuotaError) throw err;
+        if (!isReplayable(options)) {
+          throw new Error(`Network error, not retried because the request may have been applied: ${err.message}`);
+        }
         if (attempt === maxRetries) throw new Error(`Network error after ${maxRetries} retries: ${err.message}`);
         await sleep(Math.min(1000 * 2 ** attempt, 10000));
         continue;
       }
-      if (isRetryableStatus(response.status)) {
+      if (isRetryableStatus(response.status) && isReplayable(options, response.status)) {
         if (attempt === maxRetries) {
           const text = await response.text();
           throw new Error(`API error (${response.status}) after ${maxRetries} retries: ${text.substring(0, 500)}`);

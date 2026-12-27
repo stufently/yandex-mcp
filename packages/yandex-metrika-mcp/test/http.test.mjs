@@ -523,3 +523,18 @@ test('buffering preserves responses whose status forbids a body', async () => {
     assert.equal(await result.text(), '');
   }
 });
+
+test('a POST is replayed only after a plain refusal, never when it may have been applied', async () => {
+  for (const [name, first, calls] of [
+    ['429', async () => response(429), 2],
+    ['503', async () => response(503), 1],
+    ['broken connection', async () => Promise.reject(new Error('socket hang up')), 1],
+  ]) {
+    let made = 0;
+    const fetch = makeFetch({ fetchImpl: async () => (++made === 1 ? first() : response(200)) });
+    const result = await fetch(MANAGEMENT, { method: 'POST' }).catch((err) => err);
+    assert.equal(made, calls, name);
+    if (name === '503') assert.equal(result.status, 503);
+    if (name === 'broken connection') assert.match(result.message, /may have been applied.*socket hang up/);
+  }
+});
