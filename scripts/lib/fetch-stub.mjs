@@ -9,7 +9,7 @@
  * Фикстуры приходят через env: `[{match, body, status?, end?}]`. `end: true` — совпадение
  * по КОНЦУ адреса, и такие фикстуры проверяются первыми; иначе — по вхождению, от самого
  * длинного `match` к короткому. Необязательные `method` ("POST"…) и `noBody` (true — запрос
- * обязан идти без тела) сужают совпадение: не тот метод/тело — фикстура не срабатывает, и
+ * обязан идти без тела) и `bodyIncludes` (подстрока тела) сужают совпадение: не тот метод/тело — фикстура не срабатывает, и
  * вызов получает 404 «no fixture». Без сортировки `/v4/user` (эндпоинт `getUserId`) перехватывал бы
  * `/v4/user/1/hosts/…`, потому что он его префикс, и ответ решал бы порядок в массиве.
  */
@@ -24,7 +24,8 @@ globalThis.fetch = async (url, init = {}) => {
     (fixture) =>
       (fixture.end ? target.endsWith(fixture.match) : target.includes(fixture.match)) &&
       (fixture.method === undefined || fixture.method === method) &&
-      (fixture.noBody === undefined || fixture.noBody === (init.body === undefined)),
+      (fixture.noBody === undefined || fixture.noBody === (init.body === undefined)) &&
+      (fixture.bodyIncludes === undefined || String(init.body).includes(fixture.bodyIncludes)),
   );
   if (!hit) {
     return new Response(JSON.stringify({ error_message: `no fixture for ${target}` }), {

@@ -12,6 +12,7 @@ import {
 } from './confirm.mjs';
 import { formatDirectError, isRetryableDirectError, isRetrySafeMethod } from './errors.mjs';
 import { parseTsv } from './report.mjs';
+import { BID_ID_FIELDS, summarizeResults } from './results.mjs';
 import { createToolRegistrar } from './tool-surface.mjs';
 
 await runServer();
@@ -322,11 +323,12 @@ async function runServer() {
 
     const resultKey = Object.keys(data.result || {})[0];
     const items = resultKey ? data.result[resultKey] : [];
-    const count = Array.isArray(items) ? items.length : 0;
+    const { ok, note, failure } = summarizeResults(items);
 
     return {
-      content: [{ type: 'text', text: `${toolName}: ${method} applied to ${count} items.` }],
+      content: [{ type: 'text', text: `${toolName}: ${method} applied to ${ok} of ${ids.length} items.${note}` }],
       structuredContent: data.result,
+      ...failure,
     };
   }
 
@@ -394,25 +396,12 @@ async function runServer() {
           [itemsKey]: items,
         });
 
-        const addResults = data.result?.AddResults || [];
-        const ok = addResults.filter((r) => r.Id).length;
-        const errors = addResults.filter((r) => r.Errors || r.Warnings);
-
-        let summary = `${toolName}: ${ok} items added successfully.`;
-        if (errors.length > 0) {
-          const errMsgs = errors
-            .map((r) => {
-              const errs = (r.Errors || []).map((e) => `Error ${e.Code}: ${e.Message}`);
-              const warns = (r.Warnings || []).map((w) => `Warning ${w.Code}: ${w.Message}`);
-              return [...errs, ...warns].join('; ');
-            })
-            .join(' | ');
-          summary += ` Errors/Warnings: ${errMsgs}`;
-        }
+        const { ok, note, failure } = summarizeResults(data.result?.AddResults);
 
         return {
-          content: [{ type: 'text', text: summary }],
+          content: [{ type: 'text', text: `${toolName}: ${ok} items added successfully.${note}` }],
           structuredContent: data.result,
+          ...failure,
         };
       },
     );
@@ -472,25 +461,12 @@ async function runServer() {
             [itemsKey]: items,
           });
 
-          const updateResults = data.result?.UpdateResults || [];
-          const ok = updateResults.filter((r) => r.Id).length;
-          const errors = updateResults.filter((r) => r.Errors || r.Warnings);
-
-          let summary = `${toolName}: ${ok} items updated successfully.`;
-          if (errors.length > 0) {
-            const errMsgs = errors
-              .map((r) => {
-                const errs = (r.Errors || []).map((e) => `Error ${e.Code}: ${e.Message}`);
-                const warns = (r.Warnings || []).map((w) => `Warning ${w.Code}: ${w.Message}`);
-                return [...errs, ...warns].join('; ');
-              })
-              .join(' | ');
-            summary += ` Errors/Warnings: ${errMsgs}`;
-          }
+          const { ok, note, failure } = summarizeResults(data.result?.UpdateResults);
 
           return {
-            content: [{ type: 'text', text: summary }],
+            content: [{ type: 'text', text: `${toolName}: ${ok} items updated successfully.${note}` }],
             structuredContent: data.result,
+            ...failure,
           };
         },
       ),
@@ -738,12 +714,12 @@ async function runServer() {
         }
 
         const data = await apiRequest('keywordbids', 'set', { KeywordBids: bids });
-        const results = data.result?.SetResults || [];
-        const ok = results.filter((r) => r.KeywordId).length;
+        const { ok, note, failure } = summarizeResults(data.result?.SetResults, BID_ID_FIELDS);
 
         return {
-          content: [{ type: 'text', text: `set_keyword_bids: ${ok} bids set.` }],
+          content: [{ type: 'text', text: `set_keyword_bids: ${ok} bids set.${note}` }],
           structuredContent: data.result,
+          ...failure,
         };
       },
     ),
@@ -789,12 +765,12 @@ async function runServer() {
         }
 
         const data = await apiRequest('keywordbids', 'setAuto', { KeywordBids: bids });
-        const results = data.result?.SetAutoResults || [];
-        const ok = results.filter((r) => r.KeywordId || r.AdGroupId || r.CampaignId).length;
+        const { ok, note, failure } = summarizeResults(data.result?.SetAutoResults, BID_ID_FIELDS);
 
         return {
-          content: [{ type: 'text', text: `set_auto_keyword_bids: ${ok} auto bids set.` }],
+          content: [{ type: 'text', text: `set_auto_keyword_bids: ${ok} auto bids set.${note}` }],
           structuredContent: data.result,
+          ...failure,
         };
       },
     ),
@@ -867,12 +843,12 @@ async function runServer() {
         }
 
         const data = await apiRequest('bidmodifiers', 'set', { BidModifiers: modifiers });
-        const results = data.result?.SetResults || [];
-        const ok = results.filter((r) => r.Id).length;
+        const { ok, note, failure } = summarizeResults(data.result?.SetResults);
 
         return {
-          content: [{ type: 'text', text: `set_bid_modifiers: ${ok} modifiers set.` }],
+          content: [{ type: 'text', text: `set_bid_modifiers: ${ok} modifiers set.${note}` }],
           structuredContent: data.result,
+          ...failure,
         };
       },
     ),
@@ -1029,9 +1005,9 @@ async function runServer() {
         } catch (e) {
           throw new Error(`Invalid JSON in filter_json: ${e.message}`);
         }
-        if (Array.isArray(filters)) {
-          reportParams.SelectionCriteria.Filter = filters;
-        }
+        // Dropping it silently would answer with totals for the whole account.
+        if (!Array.isArray(filters)) throw new Error('filter_json must be a JSON array.');
+        reportParams.SelectionCriteria.Filter = filters;
       }
 
       const rows = await reportsRequest(reportParams);
