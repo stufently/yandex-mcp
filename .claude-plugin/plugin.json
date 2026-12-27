@@ -1,7 +1,7 @@
 {
   "name": "yandex-mcp",
-  "version": "2.3.1",
-  "description": "Yandex tools for Russian/CIS markets: search, keyword research (Wordstat), webmaster analytics, Metrika, and Direct ad campaigns — 94 tools across 5 MCP servers",
+  "version": "2.4.0",
+  "description": "Yandex tools for Russian/CIS markets: search, keyword research (Wordstat), webmaster analytics, Metrika, and Direct ad campaigns — 96 tools across 5 MCP servers",
   "license": "MIT",
   "author": {
     "name": "stufently",

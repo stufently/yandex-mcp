@@ -173,7 +173,7 @@ async function runServer() {
 
   // --- MCP Server ---
 
-  const server = new McpServer({ name: 'yandex-metrika', version: '2.3.0' });
+  const server = new McpServer({ name: 'yandex-metrika', version: '2.4.0' });
   const registrar = createToolRegistrar(server);
 
   // === Management (5 tools) ===

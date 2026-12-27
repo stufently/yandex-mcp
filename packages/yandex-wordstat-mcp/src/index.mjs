@@ -227,7 +227,7 @@ async function runServer() {
 
   // --- MCP Server ---
 
-  const server = new McpServer({ name: 'yandex-wordstat', version: '2.3.0' });
+  const server = new McpServer({ name: 'yandex-wordstat', version: '2.4.0' });
   const registrar = createToolRegistrar(server);
 
   // Tool 1: get-regions-tree
