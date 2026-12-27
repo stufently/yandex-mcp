@@ -15,6 +15,7 @@ test('only a complete page with error 15 means "nothing found"', async () => {
   for (const [body, message] of [
     [{}, /without a result page/],
     [encoded(page.slice(0, -5)), /incomplete result page/],
+    [encoded('<yandexsearch><response/></yandexsearch>'), /neither results nor an error code/],
   ]) {
     const failed = await search(body);
     assert.equal(failed.isError, true);

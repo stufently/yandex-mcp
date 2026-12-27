@@ -173,7 +173,8 @@ async function runServer() {
       const results = parseSearchResults(xml);
 
       if (results.length === 0) {
-        const reason = apiError ? ` ${apiError.message}` : '';
+        if (!apiError) throw new Error('Search API returned a page with neither results nor an error code');
+        const reason = ` ${apiError.message}`;
         return {
           content: [{ type: 'text', text: `No results found for "${query}".${reason}` }],
           structuredContent: { results: [], query, page, returnedResults: 0, totalResults: total ?? 0 },
