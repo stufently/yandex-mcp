@@ -15,13 +15,15 @@ export const EMPTY_RESULT_ERROR_CODES = new Set([15]);
 
 export function cleanHtml(str) {
   if (!str) return '';
+  // Markup goes first and `&amp;` last: otherwise the literal text "vector&lt;int&gt;"
+  // turns into a tag and disappears, and "&amp;lt;" is decoded twice.
   return str
+    .replace(/<[^>]+>/g, '')
     .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&#39;/g, "'")
-    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();
 }
