@@ -11,8 +11,8 @@ const SUBMIT_URL = 'https://searchapi.api.cloud.yandex.net/v2/web/searchAsync';
 const OPERATION_URL = 'https://operation.api.cloud.yandex.net/operations/';
 
 // Yandex Search API quotas: 1 deferred request and 10 result requests per second.
-const SUBMIT_INTERVAL_MS = 1100;
-const COLLECT_INTERVAL_MS = 110;
+export const SUBMIT_INTERVAL_MS = 1100;
+export const COLLECT_INTERVAL_MS = 110;
 const REQUEST_TIMEOUT_MS = 30_000;
 const RESULT_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -37,6 +37,17 @@ export function paidRequestLimit(env = process.env) {
     throw new Error(`YANDEX_SEARCH_MAX_PAID_REQUESTS must be an integer from 1 to ${MAX_PAID_LIMIT}, got "${raw}"`);
   }
   return value;
+}
+
+/** Spaces calls out. One pacer serves the whole process, so concurrent tool calls share the quota. */
+export function createPacer(intervalMs, { sleep, clock = () => performance.now() }) {
+  let next = 0;
+  return async () => {
+    const now = clock();
+    const at = Math.max(now, next);
+    next = at + intervalMs;
+    if (at > now) await sleep(at - now);
+  };
 }
 
 export function planRows(queries, regions) {
@@ -73,7 +84,12 @@ function requestBody({ query, region }, { depth, folderId }) {
 }
 
 async function request(fetchImpl, url, init) {
-  const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  // fetch replays a POST on 307/308 by itself; that would be a second paid request.
+  const response = await fetchImpl(url, {
+    ...init,
+    redirect: 'error',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   const text = await response.text();
   let body = null;
   try {
@@ -91,7 +107,7 @@ const isAuthError = (status) => status === 401 || status === 403;
  * Stops early on an auth error, on three failures in a row, or when the client cancels.
  */
 export async function submitBatch({ queries, regions, depth, confirmPaidRequests }, deps) {
-  const { apiKey, folderId, dir, limit, fetchImpl, sleep, now, signal, onProgress } = deps;
+  const { apiKey, folderId, dir, limit, fetchImpl, paceSubmit, now, signal, onProgress } = deps;
   const rows = planRows(queries, regions);
   if (rows.length > limit) {
     throw new Error(
@@ -113,7 +129,7 @@ export async function submitBatch({ queries, regions, depth, confirmPaidRequests
   let failures = 0;
   let stopped = null;
   for (const [i, row] of rows.entries()) {
-    if (sent > 0) await sleep(SUBMIT_INTERVAL_MS);
+    await paceSubmit();
     if (signal?.aborted) {
       stopped = 'cancelled by the client';
       break;
@@ -122,6 +138,7 @@ export async function submitBatch({ queries, regions, depth, confirmPaidRequests
     appendEvent(dir, id, { t: 'send', i, at: now().toISOString() });
     sent++;
     let status = null;
+    let operationId = null;
     let error;
     try {
       const reply = await request(fetchImpl, SUBMIT_URL, {
@@ -130,8 +147,11 @@ export async function submitBatch({ queries, regions, depth, confirmPaidRequests
         body: JSON.stringify(requestBody(row, { depth, folderId })),
       });
       status = reply.status;
-      if (reply.ok && typeof reply.body?.id === 'string' && reply.body.id) {
-        appendEvent(dir, id, { t: 'op', i, id: reply.body.id });
+      const refusal = reply.body?.error;
+      if (refusal) {
+        error = { stage: 'submit', code: refusal.code ?? status, message: refusal.message ?? 'Operation failed' };
+      } else if (reply.ok && typeof reply.body?.id === 'string' && reply.body.id) {
+        operationId = reply.body.id;
       } else {
         error = { stage: 'submit', code: status, message: reply.body?.message ?? reply.text };
       }
@@ -147,6 +167,15 @@ export async function submitBatch({ queries, regions, depth, confirmPaidRequests
       else if (failures >= MAX_CONSECUTIVE_FAILURES) stopped = `${failures} failures in a row`;
     } else {
       failures = 0;
+      try {
+        appendEvent(dir, id, { t: 'op', i, id: operationId });
+      } catch (err) {
+        // Paid for and not on disk: stop spending and hand the id to the caller.
+        throw new Error(
+          `Batch ${id} stopped after ${sent} paid requests: cannot write its journal (${err.message}). ` +
+            `Unrecorded operation ${operationId}: query "${row.query}", region ${row.region}.`,
+        );
+      }
     }
     await onProgress?.(sent, rows.length);
     if (stopped) break;
@@ -158,7 +187,7 @@ export async function submitBatch({ queries, regions, depth, confirmPaidRequests
     ...describeBatch(batch),
     sent,
     ...(stopped ? { stopped } : {}),
-    errors: batch.rows.filter((row) => row.status === 'error').map(describeRow),
+    errors: batch.rows.filter((row) => row.status === 'error').map((row) => describeRow(batch, row)),
   };
 }
 
@@ -184,14 +213,13 @@ function readOperation(operation) {
 }
 
 /** Asks Yandex for every row that is still pending. Returns problems that leave a row pending. */
-async function collectPending(batch, { apiKey, dir, fetchImpl, sleep, now, signal }) {
+async function collectPending(batch, { apiKey, dir, fetchImpl, paceCollect, now, signal }) {
   const problems = new Map();
   let failures = 0;
-  let asked = 0;
   for (const [i, row] of batch.rows.entries()) {
     if (row.status !== 'pending') continue;
     if (signal?.aborted || failures >= MAX_CONSECUTIVE_FAILURES) break;
-    if (asked++ > 0) await sleep(COLLECT_INTERVAL_MS);
+    await paceCollect();
     let reply;
     try {
       reply = await request(fetchImpl, OPERATION_URL + encodeURIComponent(row.operation_id), {
@@ -235,7 +263,8 @@ export function normalizeSite(site) {
 
 /**
  * Where the site stands in one row. `position` is null for every status but
- * "found", and only "not_in_top" means the site was looked for and is absent.
+ * "found", and only "not_in_top" means the site was looked for and is absent:
+ * an address that cannot be read might have been the site, so it gives "error".
  */
 export function sitePosition(row, site) {
   if (row.status !== 'ok' && row.status !== 'empty') return { status: row.status, position: null };
@@ -247,13 +276,17 @@ export function sitePosition(row, site) {
       return false;
     }
   });
-  return hit
-    ? { status: 'found', position: hit.position, url: hit.url }
-    : { status: 'not_in_top', position: null, checked: row.results.length };
+  if (hit) return { status: 'found', position: hit.position, url: hit.url };
+  const unreadable = row.results.filter(({ url }) => !URL.canParse(url)).map(({ position }) => position);
+  if (unreadable.length > 0) {
+    return { status: 'error', position: null, message: `Unreadable address at position ${unreadable.join(', ')}` };
+  }
+  return { status: 'not_in_top', position: null, checked: row.results.length };
 }
 
-function describeRow({ query, region, status, submitted_at, measured_at, error, results }) {
-  return { query, region, status, submitted_at, measured_at, error, results };
+function describeRow({ engine, search_type }, row) {
+  const { query, region, status, submitted_at, measured_at, error, results } = row;
+  return { engine, search_type, query, region, status, submitted_at, measured_at, error, results };
 }
 
 export async function getBatch({ batchId, site, offset, limit }, deps) {
@@ -271,11 +304,8 @@ export async function getBatch({ batchId, site, offset, limit }, deps) {
     problems = await collectPending(batch, { ...deps, apiKey: deps.getApiKey() });
     batch = readBatch(dir, batchId);
   }
-  const { engine, search_type } = batch;
   const rows = batch.rows.slice(offset, offset + limit).map((row, k) => ({
-    engine,
-    search_type,
-    ...describeRow(row),
+    ...describeRow(batch, row),
     ...(problems.has(offset + k) ? { check_error: problems.get(offset + k) } : {}),
     ...(host ? { site: sitePosition(row, host) } : {}),
   }));

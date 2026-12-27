@@ -5,7 +5,14 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { resolveStateDir } from './batch-store.mjs';
 import { EMPTY_RESULT_ERROR_CODES, parseError, parseFound, parseSearchResults } from './parse.mjs';
-import { getBatch, paidRequestLimit, submitBatch } from './serp-batch.mjs';
+import {
+  COLLECT_INTERVAL_MS,
+  createPacer,
+  getBatch,
+  paidRequestLimit,
+  SUBMIT_INTERVAL_MS,
+  submitBatch,
+} from './serp-batch.mjs';
 import { createToolRegistrar } from './tool-surface.mjs';
 
 await runServer();
@@ -201,10 +208,14 @@ async function runServer() {
     },
   );
 
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const paceSubmit = createPacer(SUBMIT_INTERVAL_MS, { sleep });
+  const paceCollect = createPacer(COLLECT_INTERVAL_MS, { sleep });
   const batchDeps = () => ({
     dir: resolveStateDir(),
     fetchImpl: fetch,
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    paceSubmit,
+    paceCollect,
     now: () => new Date(),
   });
   const compactJson = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });

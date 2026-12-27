@@ -8,7 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 import { readBatch, resolveStateDir } from '../src/batch-store.mjs';
-import { getBatch, normalizeSite, paidRequestLimit, planRows, sitePosition, submitBatch } from '../src/serp-batch.mjs';
+import {
+  createPacer,
+  getBatch,
+  normalizeSite,
+  paidRequestLimit,
+  planRows,
+  sitePosition,
+  submitBatch,
+} from '../src/serp-batch.mjs';
 
 let dir;
 beforeEach(() => {
@@ -32,6 +40,14 @@ function fakes({
   onCollect = () => json({ done: false }),
 } = {}) {
   const calls = { submit: [], collect: [], sleeps: [] };
+  let time = 0;
+  const timer = {
+    clock: () => time,
+    sleep: async (ms) => {
+      calls.sleeps.push(ms);
+      time += ms;
+    },
+  };
   return {
     calls,
     deps: {
@@ -41,7 +57,8 @@ function fakes({
       dir,
       limit: 100,
       now: () => new Date('2026-12-27T20:00:00Z'),
-      sleep: async (ms) => calls.sleeps.push(ms),
+      paceSubmit: createPacer(1100, timer),
+      paceCollect: createPacer(110, timer),
       fetchImpl: async (url, init) => {
         if (init.method === 'POST') {
           calls.submit.push({ url, init, body: JSON.parse(init.body) });
@@ -113,6 +130,7 @@ test('every query goes to yandex.ru with an explicit region, one request a secon
   for (const { url, init, body } of calls.submit) {
     assert.equal(url, 'https://searchapi.api.cloud.yandex.net/v2/web/searchAsync');
     assert.equal(init.headers.Authorization, 'Api-Key k');
+    assert.equal(init.redirect, 'error');
     assert.equal(body.query.searchType, 'SEARCH_TYPE_RU');
     assert.equal(body.query.page, '0');
     assert.equal(body.query.fixTypoMode, 'FIX_TYPO_MODE_OFF');
@@ -149,6 +167,7 @@ test('a failed submit is never retried and says whether it may be billed', async
       ['b', 400, 'bad', false],
     ],
   );
+  assert.deepEqual([result.errors[0].engine, result.errors[0].search_type], ['yandex', 'SEARCH_TYPE_RU']);
   const more = await submit(deps, { queries: ['no id', 'throws'], confirmPaidRequests: 2 });
   assert.equal(calls.submit.length, 4);
   assert.deepEqual(
@@ -173,6 +192,14 @@ test('stops spending on a refused key, on three failures in a row, and on cancel
   const down = fakes({ onSubmit: () => json({}, 503) });
   assert.equal((await submit(down.deps, five)).sent, 3);
 
+  // An operation refused at once has an id, but it is a failure all the same.
+  const refusedOp = fakes({
+    onSubmit: (n) => json({ id: `op${n}`, done: false, error: { code: 8, message: 'quota' } }),
+  });
+  const spent = await submit(refusedOp.deps, five);
+  assert.deepEqual(spent.counts, { error: 3, not_sent: 2 });
+  assert.deepEqual([spent.errors[0].error.code, spent.errors[0].error.message], [8, 'quota']);
+
   // A success in between resets the counter.
   const flaky = fakes({ onSubmit: (n) => (n === 3 ? json({ id: 'ok' }) : json({}, 503)) });
   assert.equal((await submit(flaky.deps, five)).sent, 5);
@@ -187,6 +214,39 @@ test('stops spending on a refused key, on three failures in a row, and on cancel
   const result = await submit({ ...cancelled.deps, signal: controller.signal }, five);
   assert.equal(cancelled.calls.submit.length, 2);
   assert.deepEqual(result.counts, { pending: 2, not_sent: 3 });
+});
+
+test('an operation id that cannot be written down stops the batch and reaches the caller', async () => {
+  const { deps, calls } = fakes({
+    onSubmit: () => {
+      rmSync(dir, { recursive: true });
+      return json({ id: 'paid-op' });
+    },
+  });
+  await assert.rejects(submit(deps), /stopped after 1 paid requests.*paid-op: query "a", region 225/);
+  assert.equal(calls.submit.length, 1);
+});
+
+test('calls made at the same time share one quota', async () => {
+  const { deps, calls } = fakes();
+  await submit(deps);
+  await submit(deps);
+  assert.deepEqual(calls.sleeps, [1100, 1100, 1100]);
+
+  const waits = [];
+  const pace = createPacer(100, { clock: () => 0, sleep: async (ms) => waits.push(ms) });
+  await Promise.all([pace(), pace(), pace()]);
+  assert.deepEqual(waits, [100, 200]);
+});
+
+test('an unreadable address is not proof that the site is absent', () => {
+  const results = [
+    { position: 1, url: '' },
+    { position: 2, url: 'https://my.ru/' },
+  ];
+  assert.equal(sitePosition({ status: 'ok', results }, 'my.ru').position, 2);
+  const other = sitePosition({ status: 'ok', results }, 'other.ru');
+  assert.deepEqual(other, { status: 'error', position: null, message: 'Unreadable address at position 1' });
 });
 
 test('found, not in top, empty, error and pending are five different answers', async () => {

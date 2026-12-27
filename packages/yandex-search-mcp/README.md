@@ -133,7 +133,8 @@ Every row carries `engine`, `search_type`, `region` and one `status`:
 | `not_sent` | Never sent, not billed |
 
 With `site`, a row also has `site.status`: `found` with a `position`, `not_in_top` when the site is absent
-from the results that were read, or the row status above when there was no measurement. A failed request
+from the results that were read, or the row status above when there was no measurement. It is also `error`
+when the site is absent but some address in the results is unreadable. A failed request
 is never reported as "not in the top".
 
 In Docker, mount a directory for the journal and point `YANDEX_SEARCH_STATE_DIR` at it; otherwise batch
