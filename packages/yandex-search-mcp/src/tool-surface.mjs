@@ -15,11 +15,29 @@ const READ = {
   openWorldHint: true,
 };
 
+/** Spends money, so clients should ask before running it. */
+const WRITE = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+};
+
 const SURFACE = {
   search: {
     annotations: READ,
     useWhen:
       'Use when the user wants web pages from Yandex for a query, with titles, snippets, URLs, a region, or a safe-search filter. Do not use it for how often people search a phrase; this server has no keyword-volume tool.',
+  },
+  'submit-serp-batch': {
+    annotations: WRITE,
+    useWhen:
+      'Use when the user wants rankings or competitors for many queries and can wait: results take from five minutes to several hours, mostly 00:00-06:00 Moscow time, and must be collected with get-serp-batch within 12 hours. For one query right now call search instead.',
+  },
+  'get-serp-batch': {
+    annotations: READ,
+    useWhen:
+      'Use when a batch was queued with submit-serp-batch. A row with status error, pending, unconfirmed or not_sent was not measured, so never report it as "not in the top"; only not_in_top means that.',
   },
 };
 

@@ -4,7 +4,7 @@
  * in a refactor". Shared by the source smoke test and the Docker smoke test.
  */
 export const SERVERS = [
-  ['yandex-search-mcp', 1],
+  ['yandex-search-mcp', 3],
   ['yandex-wordstat-mcp', 5],
   ['yandex-webmaster-mcp', 25],
   ['yandex-metrika-mcp', 10],

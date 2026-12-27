@@ -105,6 +105,8 @@ test('registrar output: config carries final description and annotations', async
     idempotentHint: true,
     openWorldHint: true,
   });
+  registrar.tool('submit-serp-batch', 'Queue queries', shape, handler);
+  registrar.tool('get-serp-batch', 'Collect a batch', shape, handler);
   registrar.finish();
   // An annotation passed at registration that disagrees with SURFACE is refused.
   assert.throws(

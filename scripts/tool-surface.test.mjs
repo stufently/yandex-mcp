@@ -19,6 +19,8 @@ const DESTROY = { readOnlyHint: false, destructiveHint: true, idempotentHint: fa
 const EXPECTED = {
   'yandex-search-mcp': {
     search: READ,
+    'submit-serp-batch': WRITE,
+    'get-serp-batch': READ,
   },
   'yandex-wordstat-mcp': {
     'get-regions-tree': READ,

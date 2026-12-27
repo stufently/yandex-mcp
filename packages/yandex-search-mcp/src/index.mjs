@@ -3,7 +3,16 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { resolveStateDir } from './batch-store.mjs';
 import { EMPTY_RESULT_ERROR_CODES, parseError, parseFound, parseSearchResults } from './parse.mjs';
+import {
+  COLLECT_INTERVAL_MS,
+  createPacer,
+  getBatch,
+  paidRequestLimit,
+  SUBMIT_INTERVAL_MS,
+  submitBatch,
+} from './serp-batch.mjs';
 import { createToolRegistrar } from './tool-surface.mjs';
 
 await runServer();
@@ -86,7 +95,7 @@ async function runServer() {
 
   // --- MCP Server ---
 
-  const server = new McpServer({ name: 'yandex-search', version: '2.3.0' });
+  const server = new McpServer({ name: 'yandex-search', version: '2.4.0' });
   const registrar = createToolRegistrar(server);
 
   registrar.tool(
@@ -197,6 +206,74 @@ async function runServer() {
         },
       };
     },
+  );
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const paceSubmit = createPacer(SUBMIT_INTERVAL_MS, { sleep });
+  const paceCollect = createPacer(COLLECT_INTERVAL_MS, { sleep });
+  const batchDeps = () => ({
+    dir: resolveStateDir(),
+    fetchImpl: fetch,
+    paceSubmit,
+    paceCollect,
+    now: () => new Date(),
+  });
+  const compactJson = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+
+  registrar.tool(
+    'submit-serp-batch',
+    'Queue a list of queries for Yandex.ru search results in deferred mode, one PAID request per query and region. The first call only counts the requests; it sends them when confirm_paid_requests repeats that number.',
+    {
+      queries: z.array(z.string()).min(1).max(1000).describe('Search queries, up to 400 characters and 40 words each'),
+      regions: z
+        .array(z.number().int().positive())
+        .min(1)
+        .max(20)
+        .describe('Yandex region IDs, e.g. 225 Russia, 213 Moscow. Every query is sent once per region'),
+      depth: z.number().int().min(1).max(100).optional().describe('How many top results to keep (default: 20)'),
+      confirm_paid_requests: z
+        .number()
+        .int()
+        .optional()
+        .describe('Exact number of paid requests the user agreed to: unique queries × unique regions'),
+    },
+    async ({ queries, regions, depth = 20, confirm_paid_requests }, extra) => {
+      const progressToken = extra._meta?.progressToken;
+      const onProgress =
+        progressToken === undefined
+          ? undefined
+          : (progress, total) =>
+              extra.sendNotification({
+                method: 'notifications/progress',
+                params: { progressToken, progress, total },
+              });
+      const result = await submitBatch(
+        { queries, regions, depth, confirmPaidRequests: confirm_paid_requests },
+        { ...batchDeps(), ...getCreds(), limit: paidRequestLimit(), signal: extra.signal, onProgress },
+      );
+      return compactJson(result);
+    },
+  );
+
+  registrar.tool(
+    'get-serp-batch',
+    'Collect a deferred batch: competitor URLs by position for every query and region, and optionally where your site stands. Free. Without batch_id it lists the 20 latest batches.',
+    {
+      batch_id: z.string().optional().describe('ID returned by submit-serp-batch'),
+      site: z
+        .string()
+        .optional()
+        .describe('Your domain. Each row then says found (with position), not_in_top, or that it was not measured'),
+      offset: z.number().int().min(0).optional().describe('First row to return (default: 0)'),
+      limit: z.number().int().min(1).max(100).optional().describe('Rows to return (default: 20)'),
+    },
+    async ({ batch_id, site, offset = 0, limit = 20 }, extra) =>
+      compactJson(
+        await getBatch(
+          { batchId: batch_id, site, offset, limit },
+          { ...batchDeps(), getApiKey: () => getCreds().apiKey, signal: extra.signal },
+        ),
+      ),
   );
 
   registrar.finish();

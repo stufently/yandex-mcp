@@ -499,7 +499,7 @@ async function runServer() {
 
   // --- MCP Server ---
 
-  const server = new McpServer({ name: 'yandex-direct-mcp', version: '2.3.0' });
+  const server = new McpServer({ name: 'yandex-direct-mcp', version: '2.4.0' });
   const registrar = createToolRegistrar(server);
 
   // ===========================
